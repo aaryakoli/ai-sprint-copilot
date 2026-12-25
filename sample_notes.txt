@@ -1,0 +1,9 @@
+Sprint planning, 4 January 2027
+Present: Asha, Ravi, Meera, John
+
+The team agreed the goal is to launch the new login page.
+Asha will design the login screen by 6 January 2027.
+Ravi will build the password reset by 12 January 2027.
+Meera will write test cases by 8 January 2027.
+Someone needs to update the help page.
+John, can you confirm the launch date with the client by 7 January 2027?
