@@ -43,6 +43,8 @@ with tab1:
         if len(ok):
             jira = pd.DataFrame({
                 "Summary": ok["task"],
+                "Assignee": ok["owner"],
+                "Status": "To Do",
                 "Issue Type": "Task",
                 "Due date": ok["due_date"],
                 "Description": "Owner: " + ok["owner"].replace("", "Not assigned")})
