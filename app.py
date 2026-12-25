@@ -7,6 +7,18 @@ import streamlit as st
 from core import extract_tasks, find_risks, write_report
 
 HERE = Path(__file__).parent
+NEEDED = ["Summary", "Assignee", "Status", "Due date"]
+
+
+def read_tasks(source):
+    """Return the task table, or None if it is not a usable tasks file."""
+    try:
+        table = pd.read_csv(source, encoding="utf-8-sig")
+    except Exception:
+        return None
+    table.columns = table.columns.str.strip()
+    return table if set(NEEDED) <= set(table.columns) else None
+
 
 st.title("AI Sprint Copilot")
 st.caption("Turns meeting notes into tasks and tracks sprint risks. Uses made-up sample data.")
@@ -39,13 +51,21 @@ with tab1:
 with tab2:
     file = st.file_uploader("Upload tasks CSV (or use the sample)", type="csv")
     today = st.date_input("Report date", date(2027, 1, 11))
-    df = pd.read_csv(file or HERE / "sample_tasks.csv")
-    st.metric("Tasks done", f"{(df['Status'] == 'Done').sum()} / {len(df)}")
-    st.bar_chart(df["Status"].value_counts())
-    st.subheader("Risks")
-    st.dataframe(find_risks(df, today), hide_index=True)
-    if st.button("Write report"):
-        try:
-            st.text_area("Draft (check before sending)", write_report(df, today, key), height=350)
-        except Exception as e:
-            st.error(f"Could not write report: {e}")
+    df = read_tasks(file) if file else None
+    if file and df is None:
+        st.warning("This file can't be used. It needs these columns: "
+                   + ", ".join(NEEDED) + ". Showing the sample instead.")
+    if df is None:
+        df = read_tasks(HERE / "sample_tasks.csv")
+    if df is None:
+        st.error("sample_tasks.csv on GitHub is wrong. It needs these columns: " + ", ".join(NEEDED))
+    else:
+        st.metric("Tasks done", f"{(df['Status'] == 'Done').sum()} / {len(df)}")
+        st.bar_chart(df["Status"].value_counts())
+        st.subheader("Risks")
+        st.dataframe(find_risks(df, today), hide_index=True)
+        if st.button("Write report"):
+            try:
+                st.text_area("Draft (check before sending)", write_report(df, today, key), height=350)
+            except Exception as e:
+                st.error(f"Could not write report: {e}")
