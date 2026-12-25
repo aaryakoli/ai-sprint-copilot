@@ -7,3 +7,7 @@ Ravi will build the password reset by 12 January 2027.
 Meera will write test cases by 8 January 2027.
 Someone needs to update the help page.
 John, can you confirm the launch date with the client by 7 January 2027?
+
+Risk: The client may take long to approve the design.
+Issue: The test server is down.
+Change: The client wants Google sign-in added.
