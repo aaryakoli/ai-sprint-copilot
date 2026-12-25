@@ -25,7 +25,7 @@ def read_tasks(source):
     return table if set(NEEDED) <= set(table.columns) else None
 
 
-def build_report(df, today):
+def build_report(df, today, end):
     """Sort the sprint into the parts a project manager reports on."""
     df = df.copy()
     df["Assignee"] = df["Assignee"].fillna("Not assigned")
@@ -56,6 +56,16 @@ def build_report(df, today):
         health, reason = "Watch", counts
     else:
         health, reason = "At risk", counts
+
+    # Also warn when time is running out, even if no single task has a problem.
+    days_left = (end - today).days
+    unfinished = len(df) - int(done.sum())
+    if unfinished and days_left < 0:
+        health, reason = "At risk", f"Sprint has ended with {unfinished} tasks unfinished."
+    elif days_left <= 4 and done.sum() < len(df) / 2:
+        note = f"{days_left} days left and less than half the tasks are done."
+        reason = note if health == "On track" else f"{reason} {note}"
+        health = "Watch" if health == "On track" else health
 
     columns = ["Summary", "Assignee", "Due"]
     return {"health": health, "reason": reason,
@@ -175,6 +185,7 @@ with tab2:
             st.session_state.board = st.session_state.board.iloc[0:0]
             st.session_state.version += 1
     today = st.date_input("Report date", date(2027, 1, 11))
+    end = st.date_input("Sprint end date", date(2027, 1, 15))
     df = st.session_state.board
     if df.empty:
         st.info("The board is empty. Add tasks from Meeting to tasks, or upload a file.")
@@ -187,7 +198,7 @@ with tab2:
                        column_config={"Status": st.column_config.SelectboxColumn(
                            options=STATUSES, required=True)})
         st.download_button("Save board (CSV)", df.to_csv(index=False), "sprint_board.csv")
-        report = build_report(df, today)
+        report = build_report(df, today, end)
         st.header("Sprint status report")
         show = {"On track": (st.success, "🟢"), "Watch": (st.warning, "🟡"), "At risk": (st.error, "🔴")}
         box, light = show[report["health"]]
