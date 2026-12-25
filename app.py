@@ -100,10 +100,36 @@ def make_pdf(report, today):
     return buffer.getvalue()
 
 
+STATUSES = ["To Do", "In Progress", "Blocked", "Done"]
+
+
+def add_to_board(board, approved):
+    """Add approved tasks as To Do, skipping ones already on the board."""
+    new = pd.DataFrame({
+        "Summary": approved["task"],
+        "Assignee": approved["owner"].replace("", None),
+        "Status": "To Do",
+        "Due date": approved["due_date"]})
+    new = new[~new["Summary"].isin(board["Summary"])]
+    return pd.concat([board, new], ignore_index=True), len(new)
+
+
+def apply_edits(key):
+    """Save changes made in the board table."""
+    board = st.session_state.board
+    for row, values in st.session_state[key]["edited_rows"].items():
+        for column, value in values.items():
+            board.loc[board.index[int(row)], column] = value or None
+    st.session_state.version += 1
+
+
 st.title("AI Sprint Copilot")
 st.caption("Turns meeting notes into tasks and tracks sprint risks. Uses made-up sample data.")
 key = st.sidebar.text_input("API key (leave empty for free demo mode)", type="password")
-tab1, tab2 = st.tabs(["Meeting to tasks", "Sprint status"])
+if "board" not in st.session_state:
+    st.session_state.board = read_tasks(HERE / "sample_tasks.csv")[NEEDED].astype(object)
+    st.session_state.version = 0
+tab1, tab2 = st.tabs(["Meeting to tasks", "Sprint board"])
 
 with tab1:
     notes = st.text_area("Paste meeting notes", (HERE / "sample_notes.txt").read_text(), height=250)
@@ -121,6 +147,10 @@ with tab1:
         edited = st.data_editor(table, hide_index=True)
         ok = edited[edited["approve"]]
         if len(ok):
+            if st.button("➕ Add to sprint board"):
+                st.session_state.board, added = add_to_board(st.session_state.board, ok)
+                st.session_state.version += 1
+                st.success(f"{added} task(s) added. Open the Sprint board tab.")
             jira = pd.DataFrame({
                 "Summary": ok["task"],
                 "Assignee": ok["owner"],
@@ -131,17 +161,32 @@ with tab1:
             st.download_button("Download for Jira", jira.to_csv(index=False), "jira_import.csv")
 
 with tab2:
-    file = st.file_uploader("Upload tasks CSV (or use the sample)", type="csv")
+    with st.expander("Load or clear tasks"):
+        file = st.file_uploader("Upload tasks CSV", type="csv")
+        if file and file.file_id != st.session_state.get("loaded"):
+            table = read_tasks(file)
+            if table is None:
+                st.warning("This file needs these columns: " + ", ".join(NEEDED))
+            else:
+                st.session_state.board = table[NEEDED].astype(object)
+                st.session_state.loaded = file.file_id
+                st.session_state.version += 1
+        if st.button("Clear the board"):
+            st.session_state.board = st.session_state.board.iloc[0:0]
+            st.session_state.version += 1
     today = st.date_input("Report date", date(2027, 1, 11))
-    df = read_tasks(file) if file else None
-    if file and df is None:
-        st.warning("This file can't be used. It needs these columns: "
-                   + ", ".join(NEEDED) + ". Showing the sample instead.")
-    if df is None:
-        df = read_tasks(HERE / "sample_tasks.csv")
-    if df is None:
-        st.error("sample_tasks.csv on GitHub is wrong. It needs these columns: " + ", ".join(NEEDED))
+    df = st.session_state.board
+    if df.empty:
+        st.info("The board is empty. Add tasks from Meeting to tasks, or upload a file.")
     else:
+        st.subheader("Sprint board")
+        st.caption("Tap a Status to change it. Reloading the page resets the board, so save it first.")
+        board_key = f"board_{st.session_state.version}"
+        st.data_editor(df, key=board_key, hide_index=True, on_change=apply_edits, args=(board_key,),
+                       disabled=["Summary", "Due date"],
+                       column_config={"Status": st.column_config.SelectboxColumn(
+                           options=STATUSES, required=True)})
+        st.download_button("Save board (CSV)", df.to_csv(index=False), "sprint_board.csv")
         report = build_report(df, today)
         st.header("Sprint status report")
         show = {"On track": (st.success, "🟢"), "Watch": (st.warning, "🟡"), "At risk": (st.error, "🔴")}
