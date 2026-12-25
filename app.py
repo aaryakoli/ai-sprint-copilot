@@ -140,12 +140,33 @@ def add_to_raid(log, approved):
     return pd.concat([log, new], ignore_index=True), len(new)
 
 
-def apply_edits(key):
+def search(df, text):
+    """Keep rows that contain the text in any column."""
+    if not text:
+        return df
+    found = df.astype(str).apply(lambda c: c.str.contains(text, case=False, regex=False))
+    return df[found.any(axis=1)]
+
+
+def save_review(key, rows):
+    """Keep ticks and corrections, even while searching."""
+    for row, values in st.session_state[key]["edited_rows"].items():
+        for column, value in values.items():
+            st.session_state.review.loc[rows[int(row)], column] = value
+    st.session_state.version += 1
+
+
+def set_approval(rows, value):
+    st.session_state.review.loc[rows, "approve"] = value
+    st.session_state.version += 1
+
+
+def apply_edits(key, rows):
     """Save changes made in the board table."""
     board = st.session_state.board
     for row, values in st.session_state[key]["edited_rows"].items():
         for column, value in values.items():
-            board.loc[board.index[int(row)], column] = value or None
+            board.loc[rows[int(row)], column] = value or None
     st.session_state.version += 1
 
 
@@ -168,16 +189,29 @@ with tab1:
     if st.button("Find items"):
         try:
             st.session_state.tasks = extract_items(notes, key)
+            review = pd.DataFrame(st.session_state.tasks)
+            review.insert(0, "approve", False)
+            st.session_state.review = review
+            st.session_state.version += 1
         except Exception as e:
             st.error(f"Could not read tasks: {e}")
     if st.session_state.get("tasks") == []:
         st.warning("Nothing found.")
     elif st.session_state.get("tasks"):
-        table = pd.DataFrame(st.session_state.tasks)
-        table.insert(0, "approve", False)
         st.write("Check and correct each item, then tick approve.")
-        edited = st.data_editor(table, hide_index=True, column_config={
-            "type": st.column_config.SelectboxColumn(options=TYPES, required=True)})
+        query = st.text_input("🔍 Search items")
+        review = st.session_state.review
+        shown = search(review.drop(columns="approve"), query).index
+        left, right = st.columns(2)
+        left.button("Select all", on_click=set_approval, args=(shown, True))
+        right.button("Clear all", on_click=set_approval, args=(shown, False))
+        review_key = f"review_{st.session_state.version}_{query}"
+        st.data_editor(review.loc[shown], key=review_key, hide_index=True,
+                       on_change=save_review, args=(review_key, shown),
+                       column_config={"type": st.column_config.SelectboxColumn(
+                           options=TYPES, required=True)})
+        edited = st.session_state.review
+        st.caption(f"{int(edited['approve'].sum())} of {len(edited)} selected")
         ok = edited[edited["approve"]]
         if len(ok):
             tasks = ok[ok["type"] == "Task"]
@@ -220,8 +254,10 @@ with tab2:
     else:
         st.subheader("Sprint board")
         st.caption("Tap a Status to change it. Reloading the page resets the board, so save it first.")
-        board_key = f"board_{st.session_state.version}"
-        st.data_editor(df, key=board_key, hide_index=True, on_change=apply_edits, args=(board_key,),
+        query = st.text_input("🔍 Search the board")
+        view = search(df, query)
+        board_key = f"board_{st.session_state.version}_{query}"
+        st.data_editor(view, key=board_key, hide_index=True, on_change=apply_edits, args=(board_key, view.index),
                        disabled=["Summary", "Due date"],
                        column_config={"Status": st.column_config.SelectboxColumn(
                            options=STATUSES, required=True)})
